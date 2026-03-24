@@ -1,0 +1,57 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/backup.conf"
+[[ -f "${REPO_ROOT}/.env" ]] && source "${REPO_ROOT}/.env"
+[[ -n "${MC_PROFILE_CONF:-}" && -f "${MC_PROFILE_CONF}" ]] && source "${MC_PROFILE_CONF}"
+
+status="ok"
+
+if ! systemctl is-active --quiet "${MC_SERVICE_NAME}"; then
+  echo "ERROR: service ${MC_SERVICE_NAME} is not active"
+  status="fail"
+fi
+
+log_file="${MC_LOG_DIR}/latest.log"
+if [[ -f "$log_file" ]]; then
+  if tail -n 300 "$log_file" | grep -Eiq '(\[ERROR\]|Exception|OutOfMemoryError|corrupt|Failed to)' ; then
+    echo "WARN: potential errors found in latest.log (last 300 lines)."
+    status="warn"
+  fi
+else
+  echo "WARN: latest log not found at ${log_file}"
+  status="warn"
+fi
+
+if [[ "${MC_MODPACK_MODE:-false}" == "true" ]] && [[ -d "${MC_SERVER_DIR}/crash-reports" ]]; then
+  if find "${MC_SERVER_DIR}/crash-reports" -maxdepth 1 -type f -mtime -1 | grep -q .; then
+    echo "WARN: crash report(s) generated in last 24h."
+    status="warn"
+  fi
+fi
+
+avail_kb=$(df -Pk "$MC_BASE_DIR" | awk 'NR==2 {print $4}')
+avail_gb=$(( avail_kb / 1024 / 1024 ))
+echo "Disk free at ${MC_BASE_DIR}: ${avail_gb}GiB"
+if (( avail_gb < MC_MIN_FREE_GB )); then
+  echo "ERROR: free disk below minimum threshold (${MC_MIN_FREE_GB}GiB)"
+  status="fail"
+fi
+
+latest_backup=$(find "$MC_BACKUPS_DIR" -maxdepth 1 -type f -name "*.${MC_BACKUP_EXTENSION}" -printf '%T@ %p\n' 2>/dev/null | sort -nr | head -n1 | awk '{print $2}')
+if [[ -z "${latest_backup:-}" ]]; then
+  echo "WARN: no backups found in ${MC_BACKUPS_DIR}"
+  status="warn"
+else
+  echo "Latest backup: ${latest_backup}"
+fi
+
+case "$status" in
+  ok) echo "Healthcheck: OK" ;;
+  warn) echo "Healthcheck: WARN" ;;
+  *) echo "Healthcheck: FAIL"; exit 1 ;;
+esac

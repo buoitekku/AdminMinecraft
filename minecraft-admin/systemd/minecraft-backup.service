@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Minecraft backup script
+Wants=minecraft.service
+
+[Service]
+Type=oneshot
+User=minecraft
+Group=minecraft
+WorkingDirectory=/opt/minecraft-admin
+ExecStart=/opt/minecraft-admin/scripts/mc-backup

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+
+log_file="${MC_LOG_DIR}/latest.log"
+if [[ ! -f "$log_file" ]]; then
+  echo "ERROR: log file not found: $log_file" >&2
+  exit 1
+fi
+
+echo "Recent log entries (last 120 lines):"
+tail -n 120 "$log_file"
+
+echo
+echo "Highlighted WARN/ERROR/Exception entries (last 300 lines):"
+tail -n 300 "$log_file" | grep -Ei 'warn|error|exception|failed|corrupt' || echo "None found."

@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+if [[ $# -ne 1 ]]; then
+  echo "Usage: $0 /absolute/path/to/backup.tar.zst" >&2
+  exit 1
+fi
+BACKUP_FILE="$1"
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/backup.conf"
+
+[[ "$BACKUP_FILE" = /* ]] || { echo "ERROR: backup path must be absolute" >&2; exit 1; }
+[[ -f "$BACKUP_FILE" ]] || { echo "ERROR: backup file not found: $BACKUP_FILE" >&2; exit 1; }
+
+if systemctl is-active --quiet "${MC_SERVICE_NAME}"; then
+  echo "ERROR: restore refused while ${MC_SERVICE_NAME} is running. Stop service first." >&2
+  exit 1
+fi
+
+"${SCRIPT_DIR}/mc-preflight" >/dev/null
+
+echo "Testing archive readability ..."
+if ! zstd -dc -- "$BACKUP_FILE" | tar -tf - >/dev/null; then
+  echo "ERROR: backup archive failed integrity/list test" >&2
+  exit 1
+fi
+
+safety_snapshot="${MC_BACKUPS_DIR}/${MC_BACKUP_PREFIX}-pre-restore-$(date -u +%Y%m%dT%H%M%SZ).${MC_BACKUP_EXTENSION}"
+echo "Creating pre-restore safety snapshot: ${safety_snapshot}"
+"${SCRIPT_DIR}/mc-backup" >/dev/null
+
+echo "Restoring from ${BACKUP_FILE} ..."
+zstd -dc -- "$BACKUP_FILE" | tar -xpf - -C /
+
+echo "Restore finished. Validate with mc-start + mc-healthcheck before opening to players."

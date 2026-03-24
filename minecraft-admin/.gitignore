@@ -1,0 +1,28 @@
+# Local environment overrides
+.env
+.env.local
+
+# Runtime scratch/state
+state/*.tmp
+state/*.lock
+state/*.pid
+
+# Backups accidentally created in repo tree
+*.tar
+*.tar.gz
+*.tar.zst
+*.zip
+
+# Editor/IDE
+.vscode/
+.idea/
+*.swp
+*~
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Python/cache noise (if tools are added later)
+__pycache__/
+*.pyc
