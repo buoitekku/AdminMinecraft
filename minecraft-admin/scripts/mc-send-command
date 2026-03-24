@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+if [[ $# -lt 1 ]]; then
+  echo "Usage: $0 <minecraft-console-command>" >&2
+  exit 1
+fi
+CMD="$*"
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+[[ -f "${REPO_ROOT}/.env" ]] && source "${REPO_ROOT}/.env"
+
+if [[ "${MC_RCON_ENABLED:-false}" != "true" ]]; then
+  echo "RCON not enabled. Set MC_RCON_ENABLED=true in .env and configure host/port/password." >&2
+  exit 2
+fi
+
+if ! command -v rcon-cli >/dev/null 2>&1; then
+  echo "ERROR: rcon-cli not installed; cannot send command safely." >&2
+  exit 1
+fi
+
+rcon-cli --host "${MC_RCON_HOST}" --port "${MC_RCON_PORT}" --password "${MC_RCON_PASSWORD}" "$CMD"

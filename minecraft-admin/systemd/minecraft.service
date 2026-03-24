@@ -1,0 +1,26 @@
+[Unit]
+Description=Minecraft Server
+After=network.target
+
+[Service]
+Type=simple
+User=minecraft
+Group=minecraft
+WorkingDirectory=/opt/minecraft/server
+
+# Adapt Java path/flags and jar path for your environment.
+Environment="JAVA_BIN=/usr/bin/java"
+Environment="JAVA_XMS=2G"
+Environment="JAVA_XMX=6G"
+ExecStart=/bin/bash -lc '${JAVA_BIN} -Xms${JAVA_XMS} -Xmx${JAVA_XMX} -jar /opt/minecraft/server/server.jar nogui'
+
+ExecStop=/bin/bash -lc 'if command -v rcon-cli >/dev/null 2>&1; then rcon-cli --host 127.0.0.1 --port 25575 --password "$RCON_PASSWORD" stop; else kill -SIGINT $MAINPID; fi'
+
+Restart=on-failure
+RestartSec=10
+TimeoutStartSec=120
+TimeoutStopSec=60
+LimitNOFILE=65535
+
+[Install]
+WantedBy=multi-user.target

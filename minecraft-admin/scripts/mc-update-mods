@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+[[ -f "${REPO_ROOT}/.env" ]] && source "${REPO_ROOT}/.env"
+[[ -n "${MC_PROFILE_CONF:-}" && -f "${MC_PROFILE_CONF}" ]] && source "${MC_PROFILE_CONF}"
+
+: "${MC_MODS_DIR:=${MC_SERVER_DIR}/mods}"
+: "${MC_STAGING_MODS_DIR:=${MC_STAGING_DIR}/mods}"
+
+"${SCRIPT_DIR}/mc-preflight" >/dev/null
+
+if ! compgen -G "${MC_STAGING_MODS_DIR}/*.jar" > /dev/null; then
+  echo "ERROR: no mod jars staged in ${MC_STAGING_MODS_DIR}" >&2
+  exit 1
+fi
+
+backup_dir="${MC_BACKUPS_DIR}/mods-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$backup_dir"
+
+echo "Backing up current mods to $backup_dir"
+cp -a "${MC_MODS_DIR}/." "$backup_dir/"
+
+echo "Copying staged mods into ${MC_MODS_DIR}"
+install -m 0644 "${MC_STAGING_MODS_DIR}"/*.jar "${MC_MODS_DIR}/"
+
+echo "Mods staged. Remove old/conflicting jars manually, then run mc-restart and validate logs."

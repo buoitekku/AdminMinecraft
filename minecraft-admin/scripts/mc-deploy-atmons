@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/backup.conf"
+[[ -f "${REPO_ROOT}/.env" ]] && source "${REPO_ROOT}/.env"
+
+if [[ -z "${MC_PROFILE_CONF:-}" ]]; then
+  echo "ERROR: set MC_PROFILE_CONF to configs/profiles/atmons.conf in .env before deploying ATMons." >&2
+  exit 1
+fi
+# shellcheck source=/dev/null
+source "${MC_PROFILE_CONF}"
+
+if [[ "${MC_PROFILE_NAME:-}" != "atmons" ]]; then
+  echo "ERROR: loaded profile is not ATMons (MC_PROFILE_NAME=${MC_PROFILE_NAME:-unset})" >&2
+  exit 1
+fi
+
+command -v unzip >/dev/null 2>&1 || { echo "ERROR: unzip required" >&2; exit 1; }
+command -v rsync >/dev/null 2>&1 || { echo "ERROR: rsync required" >&2; exit 1; }
+
+"${SCRIPT_DIR}/mc-preflight"
+
+if systemctl is-active --quiet "${MC_SERVICE_NAME}"; then
+  echo "ERROR: stop service before deploying server pack" >&2
+  exit 1
+fi
+
+mapfile -t zips < <(find "${MC_STAGING_SERVERPACK_DIR}" -maxdepth 1 -type f -name 'ServerFiles-*.zip' | sort)
+if (( ${#zips[@]} == 0 )); then
+  echo "ERROR: no ServerFiles-*.zip found in ${MC_STAGING_SERVERPACK_DIR}" >&2
+  exit 1
+fi
+if (( ${#zips[@]} > 1 )); then
+  echo "ERROR: multiple serverpack zip files found; keep exactly one" >&2
+  printf ' - %s\n' "${zips[@]}"
+  exit 1
+fi
+
+zip_file="${zips[0]}"
+workdir=$(mktemp -d)
+trap 'rm -rf "$workdir"' EXIT
+
+echo "Creating protective backup before deployment..."
+"${SCRIPT_DIR}/mc-backup"
+
+echo "Unpacking ${zip_file}"
+unzip -q "$zip_file" -d "$workdir"
+
+if [[ ! -d "${workdir}/mods" ]]; then
+  echo "ERROR: server pack appears invalid (mods directory missing)" >&2
+  exit 1
+fi
+
+echo "Syncing modpack runtime files into ${MC_SERVER_DIR} (world directories preserved)"
+rsync -a --delete \
+  --exclude 'world*/' \
+  --exclude 'logs/' \
+  --exclude 'crash-reports/' \
+  "${workdir}/" "${MC_SERVER_DIR}/"
+
+echo "ATMons deployment files applied. Next steps:"
+echo "  1) Review eula.txt and set eula=true if required"
+echo "  2) Run ./scripts/mc-start"
+echo "  3) Run ./scripts/mc-healthcheck and ./scripts/mc-tail-log"

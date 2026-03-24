@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+
+echo "Filesystem summary:"
+df -h "$MC_BASE_DIR" "$MC_SERVER_DIR" "$MC_BACKUPS_DIR" 2>/dev/null || true
+
+echo
+echo "Directory sizes:"
+du -h --max-depth=1 "$MC_SERVER_DIR" "$MC_BACKUPS_DIR" 2>/dev/null | sort -h || true
+
+echo
+echo "Largest files under server/logs/plugins/world* (top 20):"
+find "$MC_SERVER_DIR" \( -path "*/logs/*" -o -path "*/plugins/*" -o -path "*/world*/*" \) -type f -printf '%s %p\n' 2>/dev/null | sort -nr | head -n 20 | awk '{printf "%.2f MiB %s\n", $1/1024/1024, $2}'

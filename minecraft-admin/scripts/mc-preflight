@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/backup.conf"
+[[ -f "${REPO_ROOT}/.env" ]] && source "${REPO_ROOT}/.env"
+[[ -n "${MC_PROFILE_CONF:-}" && -f "${MC_PROFILE_CONF}" ]] && source "${MC_PROFILE_CONF}"
+
+require_bin() {
+  command -v "$1" >/dev/null 2>&1 || { echo "ERROR: required binary missing: $1" >&2; exit 1; }
+}
+
+for b in systemctl tar df du awk date; do require_bin "$b"; done
+if ! command -v zstd >/dev/null 2>&1; then
+  echo "WARN: zstd not found; backup compression may fail if configured for zstd." >&2
+fi
+
+for p in "$MC_BASE_DIR" "$MC_SERVER_DIR" "$MC_RELEASES_DIR" "$MC_BACKUPS_DIR" "$MC_STAGING_DIR" "$MC_LOG_DIR"; do
+  [[ -d "$p" ]] || { echo "ERROR: expected directory missing: $p" >&2; exit 1; }
+done
+
+if [[ -n "${MC_PLUGINS_DIR:-}" ]]; then
+  [[ -d "$MC_PLUGINS_DIR" ]] || echo "WARN: plugins directory missing: $MC_PLUGINS_DIR"
+fi
+
+for w in "${MC_WORLD_DIRS[@]}"; do
+  [[ -d "$w" ]] || { echo "ERROR: world directory missing: $w" >&2; exit 1; }
+done
+
+if [[ "${MC_MODPACK_MODE:-false}" == "true" ]]; then
+  for p in "${MC_MODS_DIR:-}" "${MC_CONFIG_DIR:-}" "${MC_DEFAULTCONFIGS_DIR:-}"; do
+    [[ -z "$p" ]] && continue
+    [[ -d "$p" ]] || { echo "ERROR: modpack path missing: $p" >&2; exit 1; }
+  done
+fi
+
+if [[ -n "${MC_REQUIRED_JAVA_MAJOR:-}" ]]; then
+  require_bin java
+  java_major=$(java -version 2>&1 | awk -F '[".]' '/version/ { if ($2=="1") print $3; else print $2; exit }')
+  if [[ -z "${java_major:-}" ]]; then
+    echo "ERROR: unable to determine Java major version" >&2
+    exit 1
+  fi
+  if (( java_major < MC_REQUIRED_JAVA_MAJOR )); then
+    echo "ERROR: Java ${java_major} detected, but profile requires >= ${MC_REQUIRED_JAVA_MAJOR}" >&2
+    exit 1
+  fi
+fi
+
+avail_kb=$(df -Pk "$MC_BASE_DIR" | awk 'NR==2 {print $4}')
+avail_gb=$(( avail_kb / 1024 / 1024 ))
+if (( avail_gb < MC_MIN_FREE_GB )); then
+  echo "ERROR: free disk ${avail_gb}GiB is below configured minimum ${MC_MIN_FREE_GB}GiB" >&2
+  exit 1
+fi
+
+echo "Preflight OK: directories present, required binaries mostly available, disk=${avail_gb}GiB free."

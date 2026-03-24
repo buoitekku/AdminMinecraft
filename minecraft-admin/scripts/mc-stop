@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+
+# Try graceful save then stop if RCON wrapper can run.
+if "${SCRIPT_DIR}/mc-send-command" "save-off" >/dev/null 2>&1; then
+  "${SCRIPT_DIR}/mc-send-command" "save-all" >/dev/null 2>&1 || true
+fi
+
+echo "Stopping ${MC_SERVICE_NAME} ..."
+systemctl stop "${MC_SERVICE_NAME}"
+
+if "${SCRIPT_DIR}/mc-send-command" "save-on" >/dev/null 2>&1; then
+  true
+fi
+
+echo "Stopped ${MC_SERVICE_NAME}."

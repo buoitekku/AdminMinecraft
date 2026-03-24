@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+
+"${SCRIPT_DIR}/mc-preflight" >/dev/null
+
+mapfile -t jars < <(find "$MC_STAGING_SERVER_DIR" -maxdepth 1 -type f -name '*.jar' | sort)
+if (( ${#jars[@]} == 0 )); then
+  echo "ERROR: no .jar files found in ${MC_STAGING_SERVER_DIR}" >&2
+  exit 1
+fi
+if (( ${#jars[@]} > 1 )); then
+  echo "ERROR: multiple jars found in staging; keep only one target jar" >&2
+  printf ' - %s\n' "${jars[@]}"
+  exit 1
+fi
+
+new_jar="${jars[0]}"
+base_name="$(basename "$new_jar")"
+release_jar="${MC_RELEASES_DIR}/${base_name}"
+
+if [[ -e "$release_jar" ]]; then
+  echo "ERROR: release target already exists: $release_jar" >&2
+  exit 1
+fi
+
+echo "Installing new server jar: $base_name"
+install -m 0644 "$new_jar" "$release_jar"
+
+# current -> /opt/minecraft/releases/<jar>
+ln -sfn "$release_jar" "${MC_RELEASES_DIR}/current"
+# server.jar -> /opt/minecraft/releases/current
+ln -sfn "${MC_RELEASES_DIR}/current" "${MC_SERVER_DIR}/server.jar"
+
+echo "Server jar update staged. Run mc-restart and validate logs."

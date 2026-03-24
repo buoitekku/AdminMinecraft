@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
+# shellcheck source=/dev/null
+source "${REPO_ROOT}/configs/paths.conf"
+
+"${SCRIPT_DIR}/mc-preflight" >/dev/null
+
+if ! compgen -G "${MC_STAGING_PLUGINS_DIR}/*.jar" > /dev/null; then
+  echo "ERROR: no plugin jars staged in ${MC_STAGING_PLUGINS_DIR}" >&2
+  exit 1
+fi
+
+backup_dir="${MC_BACKUPS_DIR}/plugins-$(date -u +%Y%m%dT%H%M%SZ)"
+mkdir -p "$backup_dir"
+
+echo "Backing up current plugins to $backup_dir"
+cp -a "${MC_PLUGINS_DIR}/." "$backup_dir/"
+
+echo "Copying staged plugins into ${MC_PLUGINS_DIR}"
+install -m 0644 "${MC_STAGING_PLUGINS_DIR}"/*.jar "${MC_PLUGINS_DIR}/"
+
+echo "Plugin update staged. Review duplicates/old jars manually if needed. Restart service to apply."
